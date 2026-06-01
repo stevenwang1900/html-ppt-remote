@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>Slide Remote</title>
+  <title>Landing 翻页遥控</title>
   <style>
     :root {
       --bg: #070b12;
@@ -149,6 +149,24 @@
       transition: opacity .15s;
     }
     .touchpad-dot.show { opacity: 1; }
+    .click-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+      margin-top: 12px;
+    }
+    .click-btn {
+      padding: 18px 16px;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .cursor-pos {
+      font-family: var(--f-mono, monospace);
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
     .voice-bar {
       margin-top: 14px;
       padding: 14px;
@@ -226,8 +244,8 @@
 </head>
 <body>
   <div class="wrap">
-    <h1>Slide Remote</h1>
-    <p class="sub">Control the HTML slide deck on your laptop: flip pages, touch pointer, voice typing.</p>
+    <h1>演示遥控</h1>
+    <p class="sub">控制 Mac 浏览器：翻页、触控点击、语音输入文字。</p>
 
     <div class="tabs">
       <button type="button" class="tab active" id="tabPage" data-mode="page">翻页</button>
@@ -252,8 +270,13 @@
 
     <div class="panel" id="panelTouch">
       <div class="touchpad" id="touchpad" aria-label="触控板">
-        <div class="touchpad-label">滑动移动光标<br>轻触点击</div>
+        <div class="touchpad-label">滑动移动光标<br>按住拖动可滚屏</div>
         <div class="touchpad-dot" id="touchDot"></div>
+      </div>
+
+      <div class="click-row">
+        <button type="button" class="click-btn primary" id="clickBtn">👆 点击光标位置</button>
+        <span class="cursor-pos" id="cursorPos">50% · 50%</span>
       </div>
 
       <div class="voice-bar">
@@ -270,7 +293,7 @@
       </div>
     </div>
 
-    <p class="hint">Run on laptop: <code>npm run dev</code></p>
+    <p class="hint">Mac 需已运行：<code>npm run dev</code> 与 <code>npm run remote</code></p>
   </div>
 
   <script>
@@ -286,6 +309,8 @@
     const panelTouch = document.getElementById("panelTouch");
     const touchpad = document.getElementById("touchpad");
     const touchDot = document.getElementById("touchDot");
+    const clickBtn = document.getElementById("clickBtn");
+    const cursorPosEl = document.getElementById("cursorPos");
     const micBtn = document.getElementById("micBtn");
     const voiceText = document.getElementById("voiceText");
     const sendBtn = document.getElementById("sendBtn");
@@ -395,15 +420,28 @@
 
     let padDown = false;
     let padMoved = false;
-    let lastSend = 0;
-    let normX = 0.5;
-    let normY = 0.5;
+    let padStartX = 0;
+    let padStartY = 0;
+    let isDragging = false;
+    let cursorX = 0.5;
+    let cursorY = 0.5;
+    let pendingPtr = null;
+    let ptrFlushId = 0;
+    const DRAG_PX = 12;
+
+    function updateCursorPos(nx, ny) {
+      cursorX = nx;
+      cursorY = ny;
+      if (cursorPosEl) cursorPosEl.textContent = Math.round(nx * 100) + "% · " + Math.round(ny * 100) + "%";
+    }
 
     function padNormFromTouch(touch) {
       const rect = touchpad.getBoundingClientRect();
       return {
         x: Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width)),
         y: Math.max(0, Math.min(1, (touch.clientY - rect.top) / rect.height)),
+        px: touch.clientX,
+        py: touch.clientY,
       };
     }
 
@@ -413,40 +451,121 @@
       touchDot.classList.add("show");
     }
 
-    function sendPointer(action, nx, ny) {
-      const now = Date.now();
-      if (action === "move" && now - lastSend < 40) return;
-      lastSend = now;
-      postEvents([{ type: "pointer", action, x: nx, y: ny }]);
+    function flushPtr() {
+      ptrFlushId = 0;
+      if (!pendingPtr) return;
+      const ev = pendingPtr;
+      pendingPtr = null;
+      fetch(`${API}/ctrl/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ events: [ev] }),
+        keepalive: true,
+      }).catch(() => {});
     }
+
+    function queuePtr(action, nx, ny) {
+      pendingPtr = { type: "pointer", action, x: nx, y: ny };
+      if (!ptrFlushId) ptrFlushId = requestAnimationFrame(flushPtr);
+    }
+
+    function sendPtrNow(action, nx, ny) {
+      return fetch(`${API}/ctrl/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ events: [{ type: "pointer", action, x: nx, y: ny }] }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+
+    async function flushPendingThen(events) {
+      if (ptrFlushId) {
+        cancelAnimationFrame(ptrFlushId);
+        ptrFlushId = 0;
+      }
+      const batch = [];
+      if (pendingPtr) {
+        batch.push(pendingPtr);
+        pendingPtr = null;
+      }
+      batch.push(...events);
+      const res = await fetch(`${API}/ctrl/events`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ events: batch }),
+      });
+      return res.ok;
+    }
+
+    async function sendClickAtCursor() {
+      try {
+        const ok = await flushPendingThen([{ type: "pointer", action: "click", x: cursorX, y: cursorY }]);
+        if (ok) flash("已点击光标位置");
+        else throw new Error("http");
+      } catch {
+        flash("点击发送失败", false);
+      }
+    }
+
+    clickBtn.addEventListener("click", () => sendClickAtCursor());
 
     touchpad.addEventListener("touchstart", (e) => {
       if (e.touches.length !== 1) return;
       padDown = true;
       padMoved = false;
+      isDragging = false;
       const n = padNormFromTouch(e.touches[0]);
-      normX = n.x;
-      normY = n.y;
-      updateDot(normX, normY);
-      sendPointer("move", normX, normY);
+      padStartX = n.px;
+      padStartY = n.py;
+      updateCursorPos(n.x, n.y);
+      updateDot(cursorX, cursorY);
+      queuePtr("move", cursorX, cursorY);
     }, { passive: true });
 
     touchpad.addEventListener("touchmove", (e) => {
       if (!padDown || e.touches.length !== 1) return;
       e.preventDefault();
       const n = padNormFromTouch(e.touches[0]);
-      if (Math.hypot(n.x - normX, n.y - normY) > 0.01) padMoved = true;
-      normX = n.x;
-      normY = n.y;
-      updateDot(normX, normY);
-      sendPointer("move", normX, normY);
+      updateCursorPos(n.x, n.y);
+      updateDot(cursorX, cursorY);
+
+      if (Math.hypot(n.px - padStartX, n.py - padStartY) > DRAG_PX) {
+        padMoved = true;
+        if (!isDragging) {
+          isDragging = true;
+          if (ptrFlushId) {
+            cancelAnimationFrame(ptrFlushId);
+            ptrFlushId = 0;
+          }
+          pendingPtr = null;
+          sendPtrNow("down", cursorX, cursorY);
+        }
+        queuePtr("drag", cursorX, cursorY);
+      } else {
+        queuePtr("move", cursorX, cursorY);
+      }
     }, { passive: false });
 
     touchpad.addEventListener("touchend", () => {
       if (!padDown) return;
       padDown = false;
-      if (!padMoved) sendPointer("click", normX, normY);
+      if (isDragging) {
+        flushPendingThen([{ type: "pointer", action: "up", x: cursorX, y: cursorY }]).catch(() => {});
+        isDragging = false;
+      } else {
+        flushPtr();
+      }
       setTimeout(() => touchDot.classList.remove("show"), 800);
+    }, { passive: true });
+
+    touchpad.addEventListener("touchcancel", () => {
+      padDown = false;
+      if (isDragging) {
+        flushPendingThen([{ type: "pointer", action: "up", x: cursorX, y: cursorY }]).catch(() => {});
+        isDragging = false;
+      } else {
+        flushPtr();
+      }
     }, { passive: true });
 
     function setVoiceDisplay(text, isPlaceholder) {

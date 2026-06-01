@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * LAN remote control relay for HTML slide decks.
- * Phone UI:  http://<host>:3099/remote.html
- * Deck polls: http://127.0.0.1:3099/getCmd
+ * Landing 演示页远程翻页控制服务（局域网）
+ * iPhone: http://<Mac局域网IP>:3099/remote.html
+ * Mac landing 页自动轮询 http://127.0.0.1:3099/getCmd
  */
 import http from "node:http";
 import fs from "node:fs";
@@ -15,13 +15,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REMOTE_DIR = path.resolve(__dirname, "../remote");
 const PORT = Number(process.env.REMOTE_CTRL_PORT || 3099);
 const HOST = process.env.REMOTE_CTRL_HOST || "0.0.0.0";
-const SLIDES_PORT = Number(process.env.SLIDES_PORT || 8080);
 
 const cmdQueue = [];
 const MAX_QUEUE = 200;
 const state = { page: 0, total: 1, updatedAt: 0, inputFocused: false, viewport: null };
 
 function enqueue(event) {
+  if (event.type === "pointer" && (event.action === "move" || event.action === "drag")) {
+    const last = cmdQueue[cmdQueue.length - 1];
+    if (last && last.type === "pointer" && last.action === event.action) {
+      cmdQueue[cmdQueue.length - 1] = event;
+      return;
+    }
+  }
   cmdQueue.push(event);
   if (cmdQueue.length > MAX_QUEUE) cmdQueue.splice(0, cmdQueue.length - MAX_QUEUE);
 }
@@ -114,7 +120,7 @@ const server = http.createServer(async (req, res) => {
     return send(
       res,
       200,
-      JSON.stringify({ port: PORT, ips, remoteUrl, slidesPort: SLIDES_PORT }),
+      JSON.stringify({ port: PORT, ips, remoteUrl }),
       "application/json; charset=utf-8",
     );
   }
@@ -172,20 +178,23 @@ const server = http.createServer(async (req, res) => {
 
 function printStarted() {
   const ips = lanAddresses();
-  console.log("\n  Remote control server (page / touch / voice)\n");
-  console.log(`  Relay API:     http://127.0.0.1:${PORT}`);
-  console.log(`  Phone UI:      http://<LAN-IP>:${PORT}/remote.html`);
+  console.log("\n  Landing 远程控制服务已启动（翻页 / 触控 / 语音）\n");
+  console.log(`  本机轮询地址:  http://127.0.0.1:${PORT}`);
+  console.log(`  iPhone 控制页: http://<局域网IP>:${PORT}/remote.html`);
   if (ips.length) {
     ips.forEach((ip) => console.log(`                 http://${ip}:${PORT}/remote.html`));
+  } else {
+    console.log("  （未检测到局域网 IPv4，请在本机网络设置中查看 IP）");
   }
-  console.log(`\n  Open slides:   http://127.0.0.1:${SLIDES_PORT}/\n`);
+  console.log("\n  Mac 先打开 landing（npm run dev → http://localhost:5173）");
+  console.log("  另开终端: cd web && npm run remote\n");
 }
 
 server.on("error", (err) => {
   if (err.code === "EADDRINUSE") {
-    console.error(`\n  Port ${PORT} is in use.`);
-    console.error(`  Kill old process: lsof -ti :${PORT} | xargs kill`);
-    console.error(`  Or use another port: REMOTE_CTRL_PORT=3100 npm run remote\n`);
+    console.error(`\n  端口 ${PORT} 已被占用，遥控服务可能已在运行。`);
+    console.error(`  结束旧进程: lsof -ti :${PORT} | xargs kill`);
+    console.error(`  或换端口启动: REMOTE_CTRL_PORT=3100 npm run remote\n`);
     process.exit(1);
   }
   throw err;
