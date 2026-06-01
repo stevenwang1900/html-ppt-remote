@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Slide Remote</title>
+  <style>
+    :root {
+      --bg: #070b12;
+      --card: #111827;
+      --accent: #00d4ff;
+      --muted: #9ca3af;
+      --text: #e8edf5;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      position: fixed;
+      inset: 0;
+      background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      touch-action: none;
+      padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+    }
+    .wrap {
+      max-width: 420px;
+      height: 100%;
+      margin: 0 auto;
+      padding: 16px 0 20px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+    .sub { color: var(--muted); font-size: 13px; margin-bottom: 16px; line-height: 1.5; }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .tab {
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 12px;
+      background: #0d1420;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 12px 8px;
+    }
+    .tab.active {
+      color: var(--accent);
+      border-color: rgba(0,212,255,.45);
+      background: linear-gradient(180deg, rgba(0,212,255,.18) 0%, rgba(0,212,255,.05) 100%);
+    }
+    .panel { display: none; flex: 1; min-height: 0; flex-direction: column; }
+    .panel.active { display: flex; }
+    .page-card {
+      background: var(--card);
+      border: 1px solid rgba(0,212,255,.2);
+      border-radius: 16px;
+      padding: 20px;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+    .page-label { font-size: 13px; color: var(--muted); }
+    .page-num {
+      font-size: 48px; font-weight: 700; letter-spacing: -1px;
+      color: var(--accent); margin: 8px 0 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .page-total { font-size: 15px; color: var(--muted); }
+    .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    button {
+      border: none; border-radius: 14px;
+      font-size: 22px; font-weight: 600;
+      padding: 28px 12px;
+      background: linear-gradient(180deg, #1a2538 0%, #111827 100%);
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,.08);
+      box-shadow: 0 8px 24px rgba(0,0,0,.35);
+    }
+    button:active { transform: scale(.97); opacity: .9; }
+    button.primary {
+      background: linear-gradient(180deg, rgba(0,212,255,.25) 0%, rgba(0,212,255,.08) 100%);
+      border-color: rgba(0,212,255,.45);
+      color: var(--accent);
+    }
+    button:disabled { opacity: .35; pointer-events: none; }
+    .hint {
+      margin-top: auto;
+      padding-top: 16px;
+      font-size: 12px; color: var(--muted);
+      text-align: center; line-height: 1.6;
+    }
+    .status { margin-top: 12px; font-size: 12px; text-align: center; min-height: 18px; }
+    .status.ok { color: #34d399; }
+    .status.err { color: #f87171; }
+    .swipe-zone {
+      margin-top: 16px; padding: 16px;
+      border: 1px dashed rgba(255,255,255,.12);
+      border-radius: 12px; text-align: center;
+      color: var(--muted); font-size: 13px;
+    }
+    code { font-size: 11px; color: var(--accent); }
+
+    .touchpad {
+      flex: 1;
+      min-height: 220px;
+      border-radius: 16px;
+      border: 1px solid rgba(0,212,255,.25);
+      background:
+        radial-gradient(circle at 50% 35%, rgba(0,212,255,.08), transparent 55%),
+        linear-gradient(180deg, #101827 0%, #0a1018 100%);
+      position: relative;
+      overflow: hidden;
+      touch-action: none;
+    }
+    .touchpad-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(156,163,175,.55);
+      font-size: 13px;
+      pointer-events: none;
+      text-align: center;
+      line-height: 1.6;
+      padding: 20px;
+    }
+    .touchpad-dot {
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      margin: -8px 0 0 -8px;
+      border-radius: 50%;
+      border: 2px solid var(--accent);
+      background: rgba(0,212,255,.35);
+      box-shadow: 0 0 10px rgba(0,212,255,.45);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity .15s;
+    }
+    .touchpad-dot.show { opacity: 1; }
+    .voice-bar {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 14px;
+      background: var(--card);
+      border: 1px solid rgba(255,255,255,.08);
+    }
+    .voice-title {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .voice-row {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .mic-btn {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      padding: 0;
+      font-size: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .mic-btn.listening {
+      background: linear-gradient(180deg, rgba(239,68,68,.35) 0%, rgba(239,68,68,.12) 100%);
+      border-color: rgba(239,68,68,.55);
+      color: #fca5a5;
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
+    .voice-text {
+      min-height: 52px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #0a1018;
+      border: 1px solid rgba(255,255,255,.06);
+      font-size: 14px;
+      line-height: 1.45;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .voice-text.placeholder { color: var(--muted); }
+    .send-btn {
+      padding: 14px 16px;
+      font-size: 14px;
+    }
+    .voice-hint {
+      margin-top: 8px;
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .focus-badge {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10px;
+      background: rgba(52,211,153,.15);
+      color: #34d399;
+    }
+    .focus-badge.off {
+      background: rgba(156,163,175,.12);
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Slide Remote</h1>
+    <p class="sub">Control the HTML slide deck on your laptop: flip pages, touch pointer, voice typing.</p>
+
+    <div class="tabs">
+      <button type="button" class="tab active" id="tabPage" data-mode="page">翻页</button>
+      <button type="button" class="tab" id="tabTouch" data-mode="touch">触控</button>
+    </div>
+
+    <div class="panel active" id="panelPage">
+      <div class="page-card">
+        <div class="page-label">当前页</div>
+        <div class="page-num" id="curPage">—</div>
+        <div class="page-total" id="totalLabel">等待 Mac 页面连接…</div>
+      </div>
+
+      <div class="btns">
+        <button type="button" id="prevBtn" aria-label="上一页">‹ 上一页</button>
+        <button type="button" id="nextBtn" class="primary" aria-label="下一页">下一页 ›</button>
+      </div>
+
+      <p class="status" id="status" aria-live="polite"></p>
+      <div class="swipe-zone" id="swipeZone">左右滑动可翻页</div>
+    </div>
+
+    <div class="panel" id="panelTouch">
+      <div class="touchpad" id="touchpad" aria-label="触控板">
+        <div class="touchpad-label">滑动移动光标<br>轻触点击</div>
+        <div class="touchpad-dot" id="touchDot"></div>
+      </div>
+
+      <div class="voice-bar">
+        <div class="voice-title">
+          语音输入
+          <span class="focus-badge off" id="focusBadge">未聚焦输入框</span>
+        </div>
+        <div class="voice-row">
+          <button type="button" class="mic-btn" id="micBtn" aria-label="开始语音输入">🎤</button>
+          <div class="voice-text placeholder" id="voiceText">先点击 Mac 上的输入框，再按住说话</div>
+          <button type="button" class="send-btn primary" id="sendBtn">发送</button>
+        </div>
+        <p class="voice-hint">支持中文语音；发送后会填入 Mac 浏览器当前聚焦的输入框。</p>
+      </div>
+    </div>
+
+    <p class="hint">Run on laptop: <code>npm run dev</code></p>
+  </div>
+
+  <script>
+    const API = location.origin;
+    const curEl = document.getElementById("curPage");
+    const totalEl = document.getElementById("totalLabel");
+    const statusEl = document.getElementById("status");
+    const prevBtn = document.getElementById("prevBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const tabPage = document.getElementById("tabPage");
+    const tabTouch = document.getElementById("tabTouch");
+    const panelPage = document.getElementById("panelPage");
+    const panelTouch = document.getElementById("panelTouch");
+    const touchpad = document.getElementById("touchpad");
+    const touchDot = document.getElementById("touchDot");
+    const micBtn = document.getElementById("micBtn");
+    const voiceText = document.getElementById("voiceText");
+    const sendBtn = document.getElementById("sendBtn");
+    const focusBadge = document.getElementById("focusBadge");
+
+    let lastPage = -1;
+    let inputFocused = false;
+    let pendingVoice = "";
+
+    function flash(msg, ok = true) {
+      statusEl.textContent = msg;
+      statusEl.className = "status " + (ok ? "ok" : "err");
+      clearTimeout(flash._t);
+      flash._t = setTimeout(() => { statusEl.textContent = ""; statusEl.className = "status"; }, 1200);
+    }
+
+    async function postEvents(events) {
+      try {
+        const res = await fetch(`${API}/ctrl/events`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ events }),
+        });
+        if (!res.ok) throw new Error("http " + res.status);
+        return true;
+      } catch {
+        flash("发送失败，请检查服务", false);
+        return false;
+      }
+    }
+
+    async function sendPage(key) {
+      try {
+        const res = await fetch(`${API}/ctrl?key=${encodeURIComponent(key)}`);
+        if (!res.ok) throw new Error("http " + res.status);
+        flash(key === "prev" ? "已发送：上一页" : "已发送：下一页");
+      } catch {
+        flash("发送失败，请检查服务", false);
+      }
+    }
+
+    prevBtn.addEventListener("click", () => sendPage("prev"));
+    nextBtn.addEventListener("click", () => sendPage("next"));
+
+    function setMode(mode) {
+      const isPage = mode === "page";
+      tabPage.classList.toggle("active", isPage);
+      tabTouch.classList.toggle("active", !isPage);
+      panelPage.classList.toggle("active", isPage);
+      panelTouch.classList.toggle("active", !isPage);
+    }
+
+    tabPage.addEventListener("click", () => setMode("page"));
+    tabTouch.addEventListener("click", () => setMode("touch"));
+
+    async function pollState() {
+      try {
+        const res = await fetch(`${API}/api/state`);
+        if (!res.ok) return;
+        const s = await res.json();
+        const page = typeof s.page === "number" ? s.page : 0;
+        const total = typeof s.total === "number" ? s.total : 0;
+        const stale = !s.updatedAt || Date.now() - s.updatedAt > 8000;
+
+        if (s.updatedAt) curEl.textContent = String(page + 1);
+        if (total > 0) {
+          totalEl.textContent = stale
+            ? `共 ${total} 页（Mac 页面可能未打开）`
+            : `共 ${total} 页`;
+          prevBtn.disabled = page <= 0;
+          nextBtn.disabled = page >= total - 1;
+        }
+
+        inputFocused = !!s.inputFocused;
+        focusBadge.textContent = inputFocused ? "输入框已聚焦" : "未聚焦输入框";
+        focusBadge.classList.toggle("off", !inputFocused);
+
+        if (page !== lastPage) lastPage = page;
+      } catch {
+        totalEl.textContent = "无法连接控制服务";
+      }
+    }
+
+    setInterval(pollState, 400);
+    pollState();
+
+    let tx = 0, ty = 0;
+    const zone = document.getElementById("swipeZone");
+
+    function onTouchStart(e) {
+      tx = e.touches[0].clientX;
+      ty = e.touches[0].clientY;
+    }
+
+    function onTouchEnd(e) {
+      const dx = tx - e.changedTouches[0].clientX;
+      const dy = ty - e.changedTouches[0].clientY;
+      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
+      sendPage(dx > 0 ? "next" : "prev");
+    }
+
+    zone.addEventListener("touchstart", onTouchStart, { passive: true });
+    zone.addEventListener("touchend", onTouchEnd, { passive: true });
+    document.addEventListener("touchmove", (e) => {
+      if (panelTouch.classList.contains("active")) e.preventDefault();
+    }, { passive: false });
+
+    let padDown = false;
+    let padMoved = false;
+    let lastSend = 0;
+    let normX = 0.5;
+    let normY = 0.5;
+
+    function padNormFromTouch(touch) {
+      const rect = touchpad.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width)),
+        y: Math.max(0, Math.min(1, (touch.clientY - rect.top) / rect.height)),
+      };
+    }
+
+    function updateDot(nx, ny) {
+      touchDot.style.left = (nx * 100) + "%";
+      touchDot.style.top = (ny * 100) + "%";
+      touchDot.classList.add("show");
+    }
+
+    function sendPointer(action, nx, ny) {
+      const now = Date.now();
+      if (action === "move" && now - lastSend < 40) return;
+      lastSend = now;
+      postEvents([{ type: "pointer", action, x: nx, y: ny }]);
+    }
+
+    touchpad.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      padDown = true;
+      padMoved = false;
+      const n = padNormFromTouch(e.touches[0]);
+      normX = n.x;
+      normY = n.y;
+      updateDot(normX, normY);
+      sendPointer("move", normX, normY);
+    }, { passive: true });
+
+    touchpad.addEventListener("touchmove", (e) => {
+      if (!padDown || e.touches.length !== 1) return;
+      e.preventDefault();
+      const n = padNormFromTouch(e.touches[0]);
+      if (Math.hypot(n.x - normX, n.y - normY) > 0.01) padMoved = true;
+      normX = n.x;
+      normY = n.y;
+      updateDot(normX, normY);
+      sendPointer("move", normX, normY);
+    }, { passive: false });
+
+    touchpad.addEventListener("touchend", () => {
+      if (!padDown) return;
+      padDown = false;
+      if (!padMoved) sendPointer("click", normX, normY);
+      setTimeout(() => touchDot.classList.remove("show"), 800);
+    }, { passive: true });
+
+    function setVoiceDisplay(text, isPlaceholder) {
+      voiceText.textContent = text;
+      voiceText.classList.toggle("placeholder", !!isPlaceholder);
+    }
+
+    async function sendVoiceText(text) {
+      const t = (text || pendingVoice || "").trim();
+      if (!t) {
+        flash("没有可发送的文字", false);
+        return;
+      }
+      const ok = await postEvents([{ type: "input", text: t, mode: "append" }]);
+      if (ok) {
+        flash("已发送文字");
+        pendingVoice = "";
+        setVoiceDisplay(inputFocused ? "继续说话或点发送" : "先点击 Mac 上的输入框，再按住说话", !inputFocused);
+      }
+    }
+
+    sendBtn.addEventListener("click", () => sendVoiceText());
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let listening = false;
+
+    function ensureRecognition() {
+      if (!SpeechRecognition) return null;
+      if (recognition) return recognition;
+      recognition = new SpeechRecognition();
+      recognition.lang = "zh-CN";
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      recognition.onresult = (e) => {
+        let interim = "";
+        let finalText = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const chunk = e.results[i][0].transcript;
+          if (e.results[i].isFinal) finalText += chunk;
+          else interim += chunk;
+        }
+        const shown = (pendingVoice + finalText + interim).trim();
+        if (shown) setVoiceDisplay(shown, false);
+        if (finalText) {
+          pendingVoice = (pendingVoice + finalText).trim();
+          sendVoiceText(pendingVoice);
+        }
+      };
+      recognition.onend = () => {
+        listening = false;
+        micBtn.classList.remove("listening");
+      };
+      recognition.onerror = () => {
+        listening = false;
+        micBtn.classList.remove("listening");
+        flash("语音识别失败", false);
+      };
+      return recognition;
+    }
+
+    micBtn.addEventListener("click", () => {
+      const rec = ensureRecognition();
+      if (!rec) {
+        flash("此浏览器不支持语音识别", false);
+        return;
+      }
+      if (listening) {
+        rec.stop();
+        return;
+      }
+      try {
+        pendingVoice = "";
+        setVoiceDisplay("正在聆听…", false);
+        rec.start();
+        listening = true;
+        micBtn.classList.add("listening");
+      } catch {
+        flash("无法启动麦克风", false);
+      }
+    });
+  </script>
+</body>
+</html>
