@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node server/dev.mjs",
     "slides": "node server/static.mjs",
-    "remote": "node server/remote.mjs"
+    "remote": "node server/remote.mjs",
+    "publish": "bash scripts/publish.sh"
   },
   "keywords": [
     "html-slides",
