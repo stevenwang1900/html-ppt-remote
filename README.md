@@ -31,6 +31,20 @@ npm run dev
 2. 终端会打印手机遥控地址，或扫描页面右侧二维码
 3. 手机打开遥控页 → 切换「翻页 / 触控」Tab
 
+### 国内网络（已配置镜像）
+
+| 类型 | 说明 |
+|------|------|
+| **npm** | 根目录 `.npmrc` 使用 [npmmirror](https://npmmirror.com)，`npm install` 自动走国内源 |
+| **字体 CDN** | `public/index.html` 使用 [fonts.loli.net](https://fonts.loli.net)（Google Fonts 国内镜像） |
+
+克隆后若曾用国外源安装过依赖，建议重装：
+
+```bash
+rm -rf node_modules package-lock.json
+npm install
+```
+
 ### 单独启动
 
 ```bash
@@ -106,8 +120,9 @@ RemoteControl.create({
 ## 注意事项
 
 - 手机与笔记本需在同一局域网
-- iOS 语音识别需授权麦克风；部分版本在 HTTP 局域网下可能受限
+- iOS 语音识别需授权麦克风；部分版本在 HTTP 局域网下可能受限，请用遥控页文本框键盘输入
 - React/Vue 受控输入框已通过 native value setter 兼容
+- 国内用户：`npm install` 无需额外配置，已包含 `.npmrc`
 
 ---
 
