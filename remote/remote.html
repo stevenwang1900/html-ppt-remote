@@ -25,8 +25,10 @@
       inset: 0;
       background: var(--bg); color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-      touch-action: none;
       padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+    }
+    .tabs, .btns, .tab, .click-row, .voice-bar, .swipe-zone {
+      touch-action: manipulation;
     }
     .wrap {
       max-width: 420px;
@@ -207,16 +209,28 @@
     }
     .voice-text {
       min-height: 52px;
+      max-height: 88px;
+      width: 100%;
       padding: 10px 12px;
       border-radius: 10px;
       background: #0a1018;
       border: 1px solid rgba(255,255,255,.06);
-      font-size: 14px;
+      font-size: 16px;
       line-height: 1.45;
       color: var(--text);
-      word-break: break-word;
+      resize: none;
+      font-family: inherit;
+      touch-action: manipulation;
     }
-    .voice-text.placeholder { color: var(--muted); }
+    .voice-text::placeholder { color: var(--muted); }
+    .voice-status {
+      margin-top: 8px;
+      font-size: 12px;
+      text-align: center;
+      min-height: 16px;
+    }
+    .voice-status.ok { color: #34d399; }
+    .voice-status.err { color: #f87171; }
     .send-btn {
       padding: 14px 16px;
       font-size: 14px;
@@ -286,10 +300,11 @@
         </div>
         <div class="voice-row">
           <button type="button" class="mic-btn" id="micBtn" aria-label="开始语音输入">🎤</button>
-          <div class="voice-text placeholder" id="voiceText">先点击 Mac 上的输入框，再按住说话</div>
+          <textarea class="voice-text" id="voiceInput" rows="2" placeholder="输入文字，或点 🎤 说话（iPhone 请直接键盘输入）"></textarea>
           <button type="button" class="send-btn primary" id="sendBtn">发送</button>
         </div>
-        <p class="voice-hint">支持中文语音；发送后会填入 Mac 浏览器当前聚焦的输入框。</p>
+        <p class="voice-status" id="voiceStatus" aria-live="polite"></p>
+        <p class="voice-hint" id="voiceHint">先点 Mac 输入框聚焦，再发送文字。Android 可用 🎤 语音。</p>
       </div>
     </div>
 
@@ -312,7 +327,9 @@
     const clickBtn = document.getElementById("clickBtn");
     const cursorPosEl = document.getElementById("cursorPos");
     const micBtn = document.getElementById("micBtn");
-    const voiceText = document.getElementById("voiceText");
+    const voiceInput = document.getElementById("voiceInput");
+    const voiceStatus = document.getElementById("voiceStatus");
+    const voiceHint = document.getElementById("voiceHint");
     const sendBtn = document.getElementById("sendBtn");
     const focusBadge = document.getElementById("focusBadge");
 
@@ -325,6 +342,17 @@
       statusEl.className = "status " + (ok ? "ok" : "err");
       clearTimeout(flash._t);
       flash._t = setTimeout(() => { statusEl.textContent = ""; statusEl.className = "status"; }, 1200);
+    }
+
+    function voiceFlash(msg, ok = true) {
+      if (!voiceStatus) return;
+      voiceStatus.textContent = msg;
+      voiceStatus.className = "voice-status " + (ok ? "ok" : "err");
+      clearTimeout(voiceFlash._t);
+      voiceFlash._t = setTimeout(() => {
+        voiceStatus.textContent = "";
+        voiceStatus.className = "voice-status";
+      }, 2500);
     }
 
     async function postEvents(events) {
@@ -415,7 +443,9 @@
     zone.addEventListener("touchstart", onTouchStart, { passive: true });
     zone.addEventListener("touchend", onTouchEnd, { passive: true });
     document.addEventListener("touchmove", (e) => {
-      if (panelTouch.classList.contains("active")) e.preventDefault();
+      if (panelTouch.classList.contains("active") && e.target.closest("#touchpad")) {
+        e.preventDefault();
+      }
     }, { passive: false });
 
     let padDown = false;
@@ -568,39 +598,52 @@
       }
     }, { passive: true });
 
-    function setVoiceDisplay(text, isPlaceholder) {
-      voiceText.textContent = text;
-      voiceText.classList.toggle("placeholder", !!isPlaceholder);
+    function setVoiceInput(text) {
+      if (voiceInput) voiceInput.value = text;
     }
 
     async function sendVoiceText(text) {
-      const t = (text || pendingVoice || "").trim();
+      const t = (text ?? voiceInput?.value ?? pendingVoice ?? "").trim();
       if (!t) {
-        flash("没有可发送的文字", false);
+        voiceFlash("请输入或说出文字", false);
         return;
       }
       const ok = await postEvents([{ type: "input", text: t, mode: "append" }]);
       if (ok) {
+        voiceFlash("已发送到 Mac");
         flash("已发送文字");
         pendingVoice = "";
-        setVoiceDisplay(inputFocused ? "继续说话或点发送" : "先点击 Mac 上的输入框，再按住说话", !inputFocused);
+        if (voiceInput) voiceInput.value = "";
       }
     }
 
     sendBtn.addEventListener("click", () => sendVoiceText());
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+      || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const speechSupported = !!SpeechRecognition && !isIOS;
     let recognition = null;
     let listening = false;
 
-    function ensureRecognition() {
-      if (!SpeechRecognition) return null;
-      if (recognition) return recognition;
-      recognition = new SpeechRecognition();
-      recognition.lang = "zh-CN";
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.onresult = (e) => {
+    function speechErrorMsg(code) {
+      switch (code) {
+        case "not-allowed": return "请允许麦克风权限";
+        case "service-not-allowed": return "当前页面无法使用语音（需 HTTPS 或 localhost）";
+        case "network": return "语音识别需要网络";
+        case "no-speech": return "未检测到语音，请重试";
+        case "aborted": return "已取消";
+        default: return "语音识别失败：" + (code || "未知");
+      }
+    }
+
+    function createRecognition() {
+      const rec = new SpeechRecognition();
+      rec.lang = "zh-CN";
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      rec.onresult = (e) => {
         let interim = "";
         let finalText = "";
         for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -609,44 +652,61 @@
           else interim += chunk;
         }
         const shown = (pendingVoice + finalText + interim).trim();
-        if (shown) setVoiceDisplay(shown, false);
-        if (finalText) {
-          pendingVoice = (pendingVoice + finalText).trim();
-          sendVoiceText(pendingVoice);
+        if (shown) setVoiceInput(shown);
+        if (finalText) pendingVoice = (pendingVoice + finalText).trim();
+      };
+      rec.onend = () => {
+        listening = false;
+        micBtn.classList.remove("listening");
+        if (pendingVoice.trim()) sendVoiceText(pendingVoice);
+      };
+      rec.onerror = (e) => {
+        listening = false;
+        micBtn.classList.remove("listening");
+        if (e.error !== "aborted" && e.error !== "no-speech") {
+          voiceFlash(speechErrorMsg(e.error), false);
         }
       };
-      recognition.onend = () => {
-        listening = false;
-        micBtn.classList.remove("listening");
-      };
-      recognition.onerror = () => {
-        listening = false;
-        micBtn.classList.remove("listening");
-        flash("语音识别失败", false);
-      };
-      return recognition;
+      return rec;
     }
 
-    micBtn.addEventListener("click", () => {
-      const rec = ensureRecognition();
-      if (!rec) {
-        flash("此浏览器不支持语音识别", false);
+    function toggleMic() {
+      if (!speechSupported) {
+        voiceFlash("iPhone 不支持网页语音，请点文本框用键盘输入", false);
+        voiceInput?.focus();
         return;
       }
-      if (listening) {
-        rec.stop();
+      if (listening && recognition) {
+        recognition.stop();
         return;
       }
       try {
-        pendingVoice = "";
-        setVoiceDisplay("正在聆听…", false);
-        rec.start();
+        if (recognition) {
+          try { recognition.abort(); } catch (_) { /* ignore */ }
+        }
+        recognition = createRecognition();
+        pendingVoice = voiceInput?.value?.trim() || "";
+        voiceFlash("正在聆听…");
+        recognition.start();
         listening = true;
         micBtn.classList.add("listening");
-      } catch {
-        flash("无法启动麦克风", false);
+      } catch (err) {
+        listening = false;
+        micBtn.classList.remove("listening");
+        voiceFlash("无法启动麦克风：" + (err.message || "请重试"), false);
       }
+    }
+
+    micBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      toggleMic();
     });
+
+    if (!speechSupported) {
+      micBtn.textContent = "⌨️";
+      micBtn.setAttribute("aria-label", "聚焦输入框");
+      if (voiceHint) voiceHint.textContent = "iPhone / 局域网 HTTP 不支持网页语音识别，请点文本框直接输入后发送。";
+    }
   </script>
 </body>
 </html>

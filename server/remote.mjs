@@ -15,6 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REMOTE_DIR = path.resolve(__dirname, "../remote");
 const PORT = Number(process.env.REMOTE_CTRL_PORT || 3099);
 const HOST = process.env.REMOTE_CTRL_HOST || "0.0.0.0";
+const SLIDES_PORT = Number(process.env.SLIDES_PORT || 8080);
 
 const cmdQueue = [];
 const MAX_QUEUE = 200;
@@ -178,16 +179,15 @@ const server = http.createServer(async (req, res) => {
 
 function printStarted() {
   const ips = lanAddresses();
-  console.log("\n  Landing 远程控制服务已启动（翻页 / 触控 / 语音）\n");
-  console.log(`  本机轮询地址:  http://127.0.0.1:${PORT}`);
-  console.log(`  iPhone 控制页: http://<局域网IP>:${PORT}/remote.html`);
+  console.log("\n  Remote control server (page / touch / voice)\n");
+  console.log(`  Relay API:     http://127.0.0.1:${PORT}`);
+  console.log(`  Phone UI:      http://<LAN-IP>:${PORT}/remote.html`);
   if (ips.length) {
     ips.forEach((ip) => console.log(`                 http://${ip}:${PORT}/remote.html`));
   } else {
-    console.log("  （未检测到局域网 IPv4，请在本机网络设置中查看 IP）");
+    console.log("  (No LAN IPv4 detected — check network settings)");
   }
-  console.log("\n  Mac 先打开 landing（npm run dev → http://localhost:5173）");
-  console.log("  另开终端: cd web && npm run remote\n");
+  console.log(`\n  Open slides:   http://127.0.0.1:${SLIDES_PORT}/\n`);
 }
 
 server.on("error", (err) => {
